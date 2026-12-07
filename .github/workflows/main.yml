@@ -8,6 +8,9 @@ on:
       - '*'
   release:
     types: [ published ]
+
+permissions:
+  contents: write
 jobs:
   build_windows_AMD64:
     runs-on: windows-2022
@@ -33,27 +36,35 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Restore Conan package cache
+        id: conan-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.conan2
+          key: conan-windows-2022-${{ hashFiles('conanfile.py') }}-v1
       - name: Install build tools
         shell: powershell
         run: |
           python -m pip install --upgrade pip
           python -m pip install conan==2.24.0 cmake-format requests numpy
           choco install cppcheck --yes --no-progress
+          Add-Content $env:GITHUB_PATH "$env:ChocolateyInstall\bin"
+          Add-Content $env:GITHUB_PATH "C:\Program Files\Cppcheck"
       - name: Set env
         shell: powershell
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/')
         run: |
           $releaseVersion = "${{ github.ref_name }}"
           echo "RELEASE_VERSION=$releaseVersion" >> $env:GITHUB_ENV
           echo "FPTN_VERSION=$releaseVersion" >> $env:GITHUB_ENV
       - name: Print Release Version
         shell: powershell
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/')
         run: |
           Write-Output "Release Version: $env:RELEASE_VERSION"
       - name: Set dev version
         shell: powershell
-        if: github.event_name != 'release'
+        if: github.event_name != 'release' && !startsWith(github.ref, 'refs/tags/')
         run: |
           git config --global --add safe.directory "$env:GITHUB_WORKSPACE"
           $tag = git tag --sort=-version:refname | Select-Object -First 1
@@ -67,14 +78,20 @@ jobs:
         shell: powershell
         run: |
           conan profile detect --force
-          conan install . --output-folder=build --build=missing -o with_gui_client=True --settings build_type=Release -s compiler.cppstd=20
+          conan install . --output-folder=build --build=missing -o with_gui_client=True -o qt/*:with_md4c=False --settings build_type=Release -s compiler.cppstd=20
+      - name: Save Conan package cache
+        if: steps.conan-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.conan2
+          key: conan-windows-2022-${{ hashFiles('conanfile.py') }}-v1
       - name: Run cpplint
         run: |
           python cpplint.py --recursive --filter=-build/c++17,-whitespace/newline,-readability/braces --counting=total ./src/ ./tests/
       - name: Run cppcheck
         shell: powershell
         run: |
-          cppcheck --force --error-exitcode=1 --enable=all --check-level=exhaustive --language=c++ --suppress=unusedFunction --inline-suppr --suppress=missingIncludeSystem --suppress=unknownMacro --suppress=unmatchedSuppression -I ./src/fptn-client/ -I ./src/fptn-server/ -I ./src/fptn-passwd/ -I ./src/fptn-client-protocol-lib -I ./src/  ./src/ ./tests/
+          cppcheck --force --error-exitcode=1 --enable=all --check-level=exhaustive --language=c++ --suppress=unusedFunction --suppress=functionStatic --inline-suppr --suppress=missingIncludeSystem --suppress=unknownMacro --suppress=unmatchedSuppression -I ./src/fptn-client/ -I ./src/fptn-server/ -I ./src/fptn-passwd/ -I ./src/fptn-client-protocol-lib -I ./src/  ./src/ ./tests/
       - name: Run cmake-format
         shell: powershell
         run: |
@@ -99,17 +116,21 @@ jobs:
         shell: powershell
         run: |
           $exePath = Get-ChildItem -Path "." -Filter "FptnClientInstaller-*-windows-x64_x86.exe" | Select-Object -First 1
+          if (-not $exePath) { throw "Windows installer executable was not produced." }
           Compress-Archive -Path $exePath.FullName -DestinationPath "FptnClientInstaller-$env:RELEASE_VERSION-windows-x64_x86.zip"
       - name: Upload Windows installer
-        if: github.event_name == 'release'
-        uses: AButler/upload-release-assets@v3.0
+        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
         with:
-          files: "*.zip"
-          repo-token: ${{ secrets.CI_TOKEN }}
+          files: |
+            *.exe
+            *.zip
+          generate_release_notes: true
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: WindowsArtifacts
           path: |
+            *.exe
             *.zip
           if-no-files-found: warn

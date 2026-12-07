@@ -84,9 +84,13 @@ cd fptn-akam
 git submodule update --init --recursive
 python -m pip install conan==2.24.0
 conan profile detect --force
-conan install . --output-folder=build --build=missing -o with_gui_client=True --settings build_type=Release -s compiler.cppstd=20
+conan install . --output-folder=build --build=missing -o with_gui_client=True -o qt/*:with_md4c=False --settings build_type=Release -s compiler.cppstd=20
 cmake -S . -B build -G "Visual Studio 17 2022" -DCMAKE_TOOLCHAIN_FILE="build/conan_toolchain.cmake"
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 cmake --build build --config Release --target build-installer
 ```
+
+### Publishing a Windows installer
+
+The GitHub Actions workflow builds the installer on a Windows runner. Pushing a version tag (for example, `v0.1.0`) starts a tagged build and creates a GitHub Release with both the standalone `.exe` and a `.zip` copy. Download the `.exe` from the release's **Assets** section. Ordinary branch builds remain temporary Actions artifacts.
