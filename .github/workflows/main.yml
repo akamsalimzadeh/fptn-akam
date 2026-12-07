@@ -19,6 +19,11 @@ jobs:
         run: |
           choco install nasm -y
           echo "C:\Program Files\NASM" >> $env:GITHUB_PATH
+      - name: Verify NASM
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          nasm -v
       - name: Checkout code
         uses: actions/checkout@v4
         with:
