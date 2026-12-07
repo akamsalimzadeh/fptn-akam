@@ -13,6 +13,12 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
+      - name: Install NASM
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nasm -y
+          echo "C:\Program Files\NASM" >> $env:GITHUB_PATH
       - name: Checkout code
         uses: actions/checkout@v4
         with:
